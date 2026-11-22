@@ -28,7 +28,7 @@
 import path from "node:path"
 import { readFile } from "node:fs/promises"
 import { writeFileAtomic } from "../src/atomicWrite.js"
-import { readOpencodeKey, keyUsage } from "../src/openrouterCost.js"
+import { readOpencodeKey, keyUsage, settledUsage } from "../src/openrouterCost.js"
 import { recordRunCost } from "../src/scorecard.js"
 
 async function resolveKey() {
@@ -79,7 +79,12 @@ if (mode === "record") {
     process.stderr.write("run-cost: usageBefore was not a number — skipping\n")
     process.exit(0)
   }
-  const after = await currentUsage()
+  // OpenRouter's counter trails a run's last calls by a few seconds, so wait for
+  // it to settle rather than taking the first number (see settledUsage).
+  // RUN_COST_NO_SETTLE=1 skips the wait (tests, manual debugging).
+  const after = process.env.RUN_COST_NO_SETTLE === "1"
+    ? await currentUsage()
+    : await settledUsage(currentUsage)
   if (after === null) process.exit(0)
 
   const cost = after - before

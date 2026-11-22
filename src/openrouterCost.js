@@ -73,3 +73,36 @@ export async function keyUsage(apiKey, { fetchImpl = fetch, timeoutMs = 10_000 }
     clearTimeout(timer)
   }
 }
+
+/**
+ * The key's usage once OpenRouter has finished tallying the run's last
+ * generations. A single read right after a run came up ~4 cents short on
+ * 2026-11-22 (the run log said $0.10, OpenRouter and the eink dashboard said
+ * $0.14): the counter trails the final calls by a few seconds. So wait a beat,
+ * then read until two consecutive reads agree, for at most `maxWaitMs`.
+ *
+ * `read` resolves to a number or null (a failed read). Returns the last good
+ * number, or null if none was ever read. `sleep` is injectable for tests.
+ *
+ * @param {() => Promise<number|null>} read
+ * @param {{ initialMs?: number, intervalMs?: number, maxWaitMs?: number,
+ *           sleep?: (ms: number) => Promise<void> }} [opts]
+ */
+export async function settledUsage(
+  read,
+  { initialMs = 20_000, intervalMs = 10_000, maxWaitMs = 90_000,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}
+) {
+  let waited = 0
+  await sleep(initialMs)
+  waited += initialMs
+  let last = null
+  for (;;) {
+    const now = await read()
+    if (now !== null && last !== null && now === last) return now
+    if (now !== null) last = now
+    if (waited >= maxWaitMs) return last
+    await sleep(intervalMs)
+    waited += intervalMs
+  }
+}
