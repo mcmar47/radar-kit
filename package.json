@@ -1,6 +1,6 @@
 {
   "name": "radar-kit",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "type": "module",
   "main": "index.js",
   "exports": {

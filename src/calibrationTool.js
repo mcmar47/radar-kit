@@ -25,6 +25,7 @@ export function createCalibrationTool({
   seenFileName,
   keyFields,
   describe,
+  groupOf,
   interestedFileName = "interested.json",
   ignoredFileName = "ignored.json",
   limit = 40,
@@ -53,6 +54,7 @@ export function createCalibrationTool({
         keyFn: keyOf,
         describe,
         limit,
+        groupOf,
       })
     },
   })

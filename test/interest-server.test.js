@@ -808,3 +808,26 @@ test("markStoreCheck passes for a readable store set", async () => {
     }
   )
 })
+
+test("buildCalibrationBlock: groupOf adds an all-time hit rate per group", () => {
+  const records = [
+    { id: "a", cat: "retro" }, { id: "b", cat: "retro" }, { id: "c", cat: "retro" },
+    { id: "d", cat: "books" }, { id: "e", cat: "books" },
+  ]
+  const block = buildCalibrationBlock({
+    interested: { d: { at: "2026-09-01T00:00:00Z" } },
+    ignored: { a: true },
+    records,
+    keyFn: (r) => r.id,
+    describe: (r) => r.id,
+    groupOf: (r) => r.cat,
+  })
+  assert.match(block, /### Hit rate by group, all time/)
+  assert.match(block, /- retro: 3 delivered, 0 starred, 1 rejected/)
+  assert.match(block, /- books: 2 delivered, 1 starred, 0 rejected/)
+  // without groupOf nothing changes
+  const plain = buildCalibrationBlock({
+    interested: { d: true }, records, keyFn: (r) => r.id, describe: (r) => r.id,
+  })
+  assert.doesNotMatch(plain, /Hit rate/)
+})

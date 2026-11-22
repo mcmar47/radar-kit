@@ -64,6 +64,7 @@ export function buildCalibrationBlock({
   keyFn,
   describe,
   limit = 40,
+  groupOf,
 } = {}) {
   if (typeof keyFn !== "function") {
     throw new Error("buildCalibrationBlock: keyFn is required")
@@ -115,6 +116,9 @@ export function buildCalibrationBlock({
     lines.push("")
   }
 
+  const summary = groupSummary({ interested, ignored, records, keyFn, groupOf })
+  if (summary.length > 0) lines.push(...summary, "")
+
   // The distinction that stops every unstarred item being read as a
   // rejection — which would be badly wrong while marks are still sparse.
   lines.push(
@@ -123,6 +127,44 @@ export function buildCalibrationBlock({
   )
 
   return lines.join("\n")
+}
+
+// Per-group (category, venue, ...) counts over EVERY record, not just the
+// recent window the lists above are limited to. The lists show individual
+// marks; this shows the pattern a model can't reliably infer from 40 titles
+// (e.g. "0 of 81 retro-gaming events ever starred"). Counts are facts, not
+// verdicts: an unmarked event is still no signal, so the block says to read
+// a low count as a hint about fit, not proof.
+export function groupSummary({ interested = {}, ignored = {}, records = [], keyFn, groupOf } = {}) {
+  if (typeof groupOf !== "function") return []
+  const rows = new Map()
+  const seenKeys = new Set()
+  for (const record of records) {
+    const key = keyFn(record)
+    if (seenKeys.has(key)) continue
+    seenKeys.add(key)
+    const group = groupOf(record)
+    if (!group) continue
+    const row = rows.get(group) ?? { seen: 0, starred: 0, rejected: 0 }
+    row.seen += 1
+    if (interested[key] != null && interested[key] !== false) row.starred += 1
+    else if (ignored[key] != null && ignored[key] !== false) row.rejected += 1
+    rows.set(group, row)
+  }
+  if (rows.size === 0) return []
+  const lines = [
+    "### Hit rate by group, all time",
+    "",
+    "Delivered / starred / rejected per group. Most events are never marked,",
+    "so read a group with many delivered and almost no stars as a likely poor",
+    "fit, and surface fewer of it; surface more of a group that gets starred.",
+    "",
+  ]
+  const sorted = [...rows.entries()].sort((a, b) => b[1].seen - a[1].seen)
+  for (const [group, r] of sorted) {
+    lines.push(`- ${group}: ${r.seen} delivered, ${r.starred} starred, ${r.rejected} rejected`)
+  }
+  return lines
 }
 
 // Convenience wrapper: read both stores off disk, then build the block.
@@ -134,10 +176,11 @@ export async function readCalibrationBlock({
   keyFn,
   describe,
   limit,
+  groupOf,
 }) {
   const [interested, ignored] = await Promise.all([
     interestedPath ? readMarks(interestedPath) : {},
     ignoredPath ? readMarks(ignoredPath) : {},
   ])
-  return buildCalibrationBlock({ interested, ignored, records, keyFn, describe, limit })
+  return buildCalibrationBlock({ interested, ignored, records, keyFn, describe, limit, groupOf })
 }
