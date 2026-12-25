@@ -81,6 +81,75 @@ rk_load_command() {
   export DIGEST_MODEL="$MODEL"
 }
 
+# rk_add_today: put today's date in PROMPT (and TODAY), so the agent needs no
+# shell to look it up.
+rk_add_today() {
+  TODAY="$(date +%Y-%m-%d)"
+  PROMPT="$PROMPT
+Today's date is $TODAY."
+}
+
+# rk_require_limits: refuse to run an agent that could use a shell, write files
+# or read outside its repo (fleet-docs/RADAR-PERMISSIONS-PLAN.md). Call it
+# before rk_cost_begin in every repo whose opencode.json denies those. It asks
+# opencode what the agents really resolved to, because the config alone proves
+# nothing: opencode 2 renames these settings, so an upgrade could ignore them
+# without an error. Costs no model call. An answer it can't read counts as
+# unsafe. Exits the wrapper on failure, heartbeat written.
+rk_require_limits() {
+  local agent why=""
+  for agent in build general explore; do
+    why="$(rk_check_limits "$agent")" && continue
+    sleep "${RK_LIMITS_RETRY_SECS:-5}"
+    why="$(rk_check_limits "$agent")" && continue
+    echo "$RK_NAME: not started -- opencode's '$agent' agent is not limited as opencode.json asks: $why" >&2
+    EXIT_CODE=1
+    STATUS="unsafe"
+    rk_heartbeat
+    exit 1
+  done
+}
+rk_check_limits() {
+  local cmd=("$OPENCODE_BIN" debug agent "$1")
+  [ -n "$TIMEOUT_BIN" ] && cmd=("$TIMEOUT_BIN" 60 "${cmd[@]}")
+  { "${cmd[@]}" 2>/dev/null || true; } | node -e '
+    let a
+    try { a = JSON.parse(require("fs").readFileSync(0, "utf8")) } catch { console.log("no readable answer"); process.exit(1) }
+    const t = a.tools ?? {}
+    const bad = []
+    if (t.read !== true) bad.push("the read tool is missing, so the answer is not trusted")
+    for (const k of ["bash", "shell", "edit", "write", "patch", "apply_patch"]) if (t[k]) bad.push(k + " is on")
+    const ext = (Array.isArray(a.permission) ? a.permission : []).filter((r) => r.permission === "external_directory" && r.pattern === "*").pop()
+    if (ext?.action !== "deny") bad.push("files outside the repo can be read")
+    if (bad.length) { console.log(bad.join("; ")); process.exit(1) }'
+}
+
+# rk_commit MESSAGE FILE...: commit just these files if they changed, and push.
+# Call it whether or not the run succeeded: a "seen" list has to be saved once
+# its email is out. A rejected push is rebased and tried once more. Never fails
+# the run; an unpushed commit goes out with the next one.
+rk_commit() {
+  local msg="${1:?rk_commit needs a message}" f files=()
+  shift
+  for f in "$@"; do
+    if [ -e "$f" ] || git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then files+=("$f"); fi
+  done
+  [ "${#files[@]}" -gt 0 ] || return 0
+  git add -A -- "${files[@]}" || { echo "$RK_NAME: git add failed" >&2; return 0; }
+  if ! git diff --cached --quiet -- "${files[@]}"; then
+    git commit -q -m "$msg" -- "${files[@]}" || { echo "$RK_NAME: commit failed" >&2; return 0; }
+  fi
+  [ -n "$(git log --oneline -1 '@{u}..HEAD' 2>/dev/null)" ] || return 0
+  git push -q && return 0
+  if ! git pull -q --rebase --autostash; then
+    git rebase --abort 2>/dev/null || true
+    echo "$RK_NAME: push rejected and the rebase failed -- the commit is local only" >&2
+    return 0
+  fi
+  git push -q || echo "$RK_NAME: push failed -- the next run will retry" >&2
+  return 0
+}
+
 # rk_cost_begin / rk_cost_record: the per-run OpenRouter spend on the
 # scorecard footer and in logs/digest-runs.json (radar-kit scripts/run-cost.js).
 # Best-effort both ways: no key or a network blip just drops the figure.

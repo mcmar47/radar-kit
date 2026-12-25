@@ -68,6 +68,8 @@ more than once across the sibling repos, not by "these look similar."
   cost logging, the timeout, the completion guards, the heartbeat, and the retry loop. A change
   here reaches every agent on its next run after `update-radar-kit.sh`, so run
   `test/agent-run.test.js` and keep functions backward compatible.
+  `rk_require_limits` refuses to start an agent that still has a shell or can write files; `rk_commit`
+  commits a run's output, so no agent needs git. See fleet-docs/RADAR-PERMISSIONS-PLAN.md.
 - **Keep `markStore.js`, `interestServer.js`, `seenStore.js`, `calibration.js`, `scorecard.js`, `qualityLab.js`, `costLab.js`, `gmail.js`,
   `ntfy.js`, `continuumPush.js`, `healthRoute.js`, `oneClickMark.js`, `reviewedRoute.js`, `runRoute.js`, `markServer.js` and `atomicWrite.js` free of any
   import that reaches `@opencode-ai/plugin`** — that peer dependency is optional specifically so a
